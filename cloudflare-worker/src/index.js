@@ -40,11 +40,15 @@ export default {
     // Range requests (e.g. video seeking) must not be served from a full-body
     // cache entry. Stream them through, but still let CF cache the full object.
     const isRange = request.headers.has("range");
+    const cfCache = {
+      cacheEverything: true,
+      cacheTtlByStatus: { "200-299": edgeTtl, "404": 60, "500-599": 0 },
+    };
     if (isRange) {
       const originResp = await fetch(originUrl, {
         method: request.method,
         headers: passThroughReqHeaders(request),
-        cf: { cacheEverything: true, cacheTtl: edgeTtl },
+        cf: cfCache,
       });
       return decorate(originResp, env, browserTtl, "STREAM");
     }
@@ -59,11 +63,12 @@ export default {
       return maybeStripBody(request, response);
     }
 
-    // MISS -> go to origin, ask CF to cache the upstream copy too.
+    // MISS -> go to origin, ask CF to cache successful responses long-term
+    // while keeping 404s short-lived so newly uploaded assets appear right away.
     const originResp = await fetch(originUrl, {
       method: "GET",
       headers: passThroughReqHeaders(request),
-      cf: { cacheEverything: true, cacheTtl: edgeTtl },
+      cf: cfCache,
     });
 
     response = decorate(originResp, env, browserTtl, "MISS");
